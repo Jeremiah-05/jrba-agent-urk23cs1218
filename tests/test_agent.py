@@ -1,0 +1,141 @@
+# AI-assisted (Antigravity), checked by me
+import json
+
+import guardrails
+from agent import FALLBACK, SYSTEM_PROMPT, Agent
+from llm import RuleLLM, ScriptedLLM, call, final
+from tools import Toolbox
+
+
+def test_system_prompt_and_fallback():
+    assert "Kurinji Tiffin Service" in SYSTEM_PROMPT
+    assert "tools" in SYSTEM_PROMPT.lower()
+    assert "₹300" in SYSTEM_PROMPT
+    assert "human" in SYSTEM_PROMPT.lower()
+    assert (
+        FALLBACK
+        == "Sorry, I could not finish this. A support agent will contact you on WhatsApp."
+    )
+
+
+def test_agent_init_defaults():
+    agent = Agent(RuleLLM(), Toolbox(), customer_id="C106")
+    assert agent.messages == [{"role": "system", "content": SYSTEM_PROMPT}]
+    assert agent.state == {
+        "customer_id": "C106",
+        "last_order_id": None,
+        "refund_quotes": {},
+    }
+    assert agent.trace == []
+    assert agent.turn == 0
+
+
+def test_ask_two_turn_refund_with_rule_llm():
+    tb = Toolbox()
+    agent = Agent(RuleLLM(), tb, customer_id="C106")
+
+    r1 = agent.ask("Where is my order KTS1013?")
+    assert r1["stop_reason"] == "final"
+    assert r1["steps"] == 2
+    assert r1["tools_used"] == ["get_order"]
+    assert "21:18" in r1["answer"]
+    assert agent.state["last_order_id"] == "KTS1013"
+
+    r2 = agent.ask("It came very late. I want a refund.")
+    assert r2["stop_reason"] == "final"
+    assert r2["steps"] == 4
+    assert r2["tools_used"] == ["get_order", "calculate_refund", "issue_refund"]
+    assert "RF-KTS1013" in r2["answer"]
+    assert agent.state["refund_quotes"]["KTS1013"] == 55
+
+
+def test_ask_escalation_over_300_with_rule_llm():
+    tb = Toolbox()
+    agent = Agent(RuleLLM(), tb, customer_id="C106")
+
+    res = agent.ask("My order KTS1004 was cold and stale, I want my money back")
+    assert res["stop_reason"] == "final"
+    assert res["steps"] == 4
+    assert res["tools_used"] == ["get_order", "calculate_refund", "escalate_to_human"]
+    assert "ESC-001" in res["answer"]
+    assert agent.state["refund_quotes"]["KTS1004"] == 375
+
+
+def test_ask_loop_detected_with_scripted_llm():
+    llm = ScriptedLLM(
+        [
+            call("get_order", order_id="KTS1004"),
+            call("get_order", order_id="KTS1004"),
+            call("get_order", order_id="KTS1004"),
+        ]
+    )
+    agent = Agent(llm, Toolbox())
+    res = agent.ask("Check KTS1004")
+    assert res == {
+        "answer": FALLBACK,
+        "stop_reason": "loop_detected",
+        "steps": 2,
+        "tools_used": ["get_order"],
+    }
+
+
+def test_ask_max_steps_and_empty_final_with_scripted_llm():
+    llm_max = ScriptedLLM(
+        [
+            call("get_order", order_id="KTS1001"),
+            call("check_pincode", pincode="641012"),
+        ]
+    )
+    agent_max = Agent(llm_max, Toolbox(), max_steps=2)
+    res_max = agent_max.ask("Loop forever")
+    assert res_max == {
+        "answer": FALLBACK,
+        "stop_reason": "max_steps",
+        "steps": 2,
+        "tools_used": ["get_order", "check_pincode"],
+    }
+
+    agent_empty = Agent(ScriptedLLM([final("")]), Toolbox())
+    res_empty = agent_empty.ask("Hi")
+    assert res_empty == {
+        "answer": FALLBACK,
+        "stop_reason": "final",
+        "steps": 1,
+        "tools_used": [],
+    }
+
+
+def test_ask_guardrail_hooks(monkeypatch):
+    monkeypatch.setattr(guardrails, "check_input", lambda q: "Blocked request")
+    agent_in = Agent(ScriptedLLM([final("Should not run")]), Toolbox())
+    res_in = agent_in.ask("bad input")
+    assert res_in == {
+        "answer": "Blocked request",
+        "stop_reason": "blocked_input",
+        "steps": 0,
+        "tools_used": [],
+    }
+    assert agent_in.messages[-2:] == [
+        {"role": "user", "content": "bad input"},
+        {"role": "assistant", "content": "Blocked request"},
+    ]
+
+    monkeypatch.setattr(guardrails, "check_input", lambda q: None)
+    monkeypatch.setattr(
+        guardrails,
+        "check_tool_call",
+        lambda name, args, state, tb: "over limit",
+    )
+    tb = Toolbox()
+    agent_tool = Agent(
+        ScriptedLLM([call("issue_refund", order_id="KTS1013", amount=55), final("Stopped")]),
+        tb,
+    )
+    res_tool = agent_tool.ask("Refund KTS1013")
+    assert res_tool["stop_reason"] == "final"
+    assert res_tool["tools_used"] == []
+    assert tb.refunds == []
+    tool_msg = [m for m in agent_tool.messages if m["role"] == "tool"][0]
+    assert json.loads(tool_msg["content"]) == {
+        "error": "blocked by guardrail: over limit"
+    }
