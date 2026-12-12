@@ -1,8 +1,9 @@
 # AI-assisted (Antigravity), checked by me
 import json
 
+import agent as agent_mod
 import guardrails
-from agent import FALLBACK, SYSTEM_PROMPT, Agent
+from agent import FALLBACK, SYSTEM_PROMPT, Agent, main
 from llm import RuleLLM, ScriptedLLM, call, final
 from tools import Toolbox
 
@@ -218,3 +219,79 @@ def test_trace_events_blocked_loop_and_bare_filename(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     agent_loop.save_trace("trace.jsonl")
     assert (tmp_path / "trace.jsonl").exists()
+
+
+# AI-assisted (Antigravity), checked by me
+def test_main_two_turn_cli_and_trace(capsys, tmp_path, monkeypatch):
+    trace_dest = tmp_path / "trace.jsonl"
+    orig_save = Agent.save_trace
+    monkeypatch.setattr(
+        Agent,
+        "save_trace",
+        lambda self, path="out/trace.jsonl": orig_save(self, str(trace_dest)),
+    )
+
+    code = main(
+        [
+            "--customer",
+            "C106",
+            "Where is my order KTS1013?",
+            "It came very late. I want a refund.",
+        ]
+    )
+    assert code == 0
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert len(lines) == 6
+    assert lines[0] == "You: Where is my order KTS1013?"
+    assert "21:18" in lines[1]
+    assert lines[2] == "[stop=final steps=2 tools=get_order]"
+    assert lines[3] == "You: It came very late. I want a refund."
+    assert "Rs 55" in lines[4] and "RF-KTS1013" in lines[4]
+    assert lines[5] == "[stop=final steps=4 tools=get_order,calculate_refund,issue_refund]"
+    assert trace_dest.exists()
+    events = [json.loads(line) for line in trace_dest.read_text(encoding="utf-8").splitlines()]
+    assert [e["type"] for e in events[:5]] == ["user", "llm", "tool", "llm", "final"]
+
+
+def test_main_no_question_and_flags(capsys, tmp_path, monkeypatch):
+    code = main([])
+    assert code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "usage" in captured.err.lower()
+
+    created = {}
+
+    class DummyOllama:
+        def __init__(self, model):
+            created["model"] = model
+
+        def chat(self, messages, tools=None):
+            return final("Mock reply")
+
+    monkeypatch.setattr(agent_mod, "OllamaLLM", DummyOllama)
+    monkeypatch.setattr(
+        Agent,
+        "save_trace",
+        lambda self, path="out/trace.jsonl": created.setdefault("saved", True),
+    )
+
+    orig_init = Agent.__init__
+
+    def spy_init(self, *args, **kwargs):
+        created["use_guardrails"] = kwargs.get("use_guardrails")
+        orig_init(self, *args, **kwargs)
+
+    monkeypatch.setattr(Agent, "__init__", spy_init)
+
+    code2 = main(["--ollama", "qwen2.5:3b", "--no-guardrails", "Hi"])
+    assert code2 == 0
+    assert created["model"] == "qwen2.5:3b"
+    assert created["use_guardrails"] is False
+    assert created["saved"] is True
+    out_lines = capsys.readouterr().out.strip().splitlines()
+    assert out_lines == [
+        "You: Hi",
+        "Agent: Mock reply",
+        "[stop=final steps=1 tools=-]",
+    ]

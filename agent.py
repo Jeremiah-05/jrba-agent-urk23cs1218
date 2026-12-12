@@ -1,9 +1,12 @@
 # AI-assisted (Antigravity), checked by me
+import argparse
 import json
 import os
+import sys
 
 import guardrails
-from tools import TOOLS
+from llm import OllamaLLM, RuleLLM
+from tools import TOOLS, Toolbox
 
 SYSTEM_PROMPT = (
     "You are the WhatsApp support assistant for Kurinji Tiffin Service (KTS), "
@@ -173,3 +176,47 @@ class Agent:
                 )
 
         return self._finish(FALLBACK, "max_steps", self.max_steps, tools_used)
+
+
+# AI-assisted (Antigravity), checked by me
+def main(argv: list[str] | None = None) -> int:
+    """Parse CLI arguments, run multi-turn conversation, print output, and save trace."""
+    parser = argparse.ArgumentParser(description="Kurinji Tiffin Service support agent.")
+    parser.add_argument("--customer", default=None, help="Customer ID (e.g. C106).")
+    parser.add_argument("--ollama", default=None, help="Ollama model name.")
+    parser.add_argument(
+        "--no-guardrails",
+        action="store_true",
+        help="Disable input/tool guardrails.",
+    )
+    parser.add_argument("questions", nargs="*", help="Customer question(s).")
+    args = parser.parse_args(argv)
+
+    questions = [q for q in args.questions if q.strip()]
+    if not questions:
+        parser.print_usage(sys.stderr)
+        return 1
+
+    llm = OllamaLLM(model=args.ollama) if args.ollama else RuleLLM()
+    agent = Agent(
+        llm=llm,
+        toolbox=Toolbox(),
+        customer_id=args.customer,
+        use_guardrails=not args.no_guardrails,
+    )
+
+    for question in questions:
+        print(f"You: {question}")
+        result = agent.ask(question)
+        tools_str = ",".join(result["tools_used"]) if result["tools_used"] else "-"
+        print(f"Agent: {result['answer']}")
+        print(
+            f"[stop={result['stop_reason']} steps={result['steps']} tools={tools_str}]"
+        )
+
+    agent.save_trace()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
