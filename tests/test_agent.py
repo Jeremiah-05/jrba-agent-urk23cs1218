@@ -70,7 +70,7 @@ def test_ask_loop_detected_with_scripted_llm():
             call("get_order", order_id="KTS1004"),
         ]
     )
-    agent = Agent(llm, Toolbox())
+    agent = Agent(llm, Toolbox(), customer_id="C106")
     res = agent.ask("Check KTS1004")
     assert res == {
         "answer": FALLBACK,
@@ -87,7 +87,7 @@ def test_ask_max_steps_and_empty_final_with_scripted_llm():
             call("check_pincode", pincode="641012"),
         ]
     )
-    agent_max = Agent(llm_max, Toolbox(), max_steps=2)
+    agent_max = Agent(llm_max, Toolbox(), customer_id="C102", max_steps=2)
     res_max = agent_max.ask("Loop forever")
     assert res_max == {
         "answer": FALLBACK,
