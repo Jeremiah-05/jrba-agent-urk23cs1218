@@ -3,6 +3,7 @@ from collections import Counter
 import math
 import os
 import re
+import sys
 
 STOPWORDS = {
     "a", "an", "the", "is", "are", "was", "to", "of", "and", "or",
@@ -96,3 +97,23 @@ class PolicySearch:
 
         results.sort(key=lambda r: (-r["score"], r["id"]))
         return results[:k]
+
+
+# AI-assisted (Antigravity), checked by me
+def main(argv: list[str] | None = None) -> int:
+    """Run policy search from CLI arguments and print formatted top results."""
+    args = sys.argv[1:] if argv is None else argv
+    query = " ".join(args).strip()
+    if not query:
+        print('Usage: python rag.py "<question>"', file=sys.stderr)
+        return 1
+
+    searcher = PolicySearch()
+    for res in searcher.search(query):
+        snippet = res["text"].replace("\n", " ")[:70]
+        print(f"{res['score']:.3f} {res['id']} {snippet}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
