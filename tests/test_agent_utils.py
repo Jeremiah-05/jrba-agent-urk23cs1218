@@ -71,3 +71,10 @@ def test_estimate_tokens_rounds_up():
     assert agent_utils.estimate_tokens("abcd") == 1
     assert agent_utils.estimate_tokens("abcde") == 2
     assert agent_utils.estimate_tokens("Where is my order KTS1013?") == 7
+
+
+def test_redact_phone_preserves_landline():
+    assert (
+        agent_utils.redact_phone("Call 9876543210 or 044-2345678")
+        == "Call XXXXXX3210 or 044-2345678"
+    )
