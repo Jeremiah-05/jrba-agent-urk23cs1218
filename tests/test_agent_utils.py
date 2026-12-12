@@ -48,3 +48,9 @@ def test_trim_history_keeps_system_message():
 
 def test_should_stop_missing_tool_calls_key():
     assert agent_utils.should_stop(2, 6, {"content": "Hi"}) is True
+
+
+def test_should_stop_max_steps_boundary():
+    tc = {"content": "", "tool_calls": [{"name": "get_order", "arguments": {}}]}
+    assert agent_utils.should_stop(6, 6, tc) is True
+    assert agent_utils.should_stop(5, 6, tc) is False
