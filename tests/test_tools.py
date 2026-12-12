@@ -149,3 +149,64 @@ def test_escalate_to_human():
         "message": "A supervisor will call you within 2 hours.",
     }
     assert len(tb.escalations) == 2
+
+
+# AI-assisted (Antigravity), checked by me
+def test_call_unknown_tool():
+    tb = Toolbox()
+    assert tb.call("delete_order", {}) == {"error": "unknown tool: delete_order"}
+
+
+def test_call_json_string_parsing():
+    tb = Toolbox()
+    assert tb.call("get_order", "{bad json") == {
+        "error": "arguments are not valid JSON"
+    }
+    assert tb.call("get_order", "[1, 2]") == {
+        "error": "arguments are not valid JSON"
+    }
+    res = tb.call("get_order", '{"order_id": "KTS1004"}')
+    assert res["order_id"] == "KTS1004"
+    assert res["amount"] == 750
+
+
+def test_call_argument_validation():
+    tb = Toolbox()
+    assert tb.call("calculate_refund", {"order_id": "KTS1004"}) == {
+        "error": "missing argument: reason"
+    }
+    assert tb.call("get_order", {"order_id": "KTS1004", "extra": 1}) == {
+        "error": "unexpected argument: extra"
+    }
+    assert tb.call("get_order", {"order_id": 1004}) == {
+        "error": "argument order_id must be string"
+    }
+    assert tb.call("issue_refund", {"order_id": "KTS1013", "amount": "100"}) == {
+        "error": "argument amount must be integer"
+    }
+    assert tb.call("issue_refund", {"order_id": "KTS1013", "amount": True}) == {
+        "error": "argument amount must be integer"
+    }
+    assert tb.refunds == []
+    assert tb.call("calculate_refund", {"order_id": "KTS1004", "reason": "broken"}) == {
+        "error": "reason must be one of: late, quality, wrong_item"
+    }
+
+
+def test_call_exception_and_success(monkeypatch):
+    tb = Toolbox()
+
+    def boom(order_id):
+        raise ValueError("boom")
+
+    monkeypatch.setattr(tb, "get_order", boom)
+    assert tb.call("get_order", {"order_id": "KTS1004"}) == {
+        "error": "tool failed: ValueError"
+    }
+
+    assert tb.call("issue_refund", {"order_id": "KTS1013", "amount": 55}) == {
+        "order_id": "KTS1013",
+        "amount": 55,
+        "refund_id": "RF-KTS1013",
+    }
+    assert len(tb.refunds) == 1

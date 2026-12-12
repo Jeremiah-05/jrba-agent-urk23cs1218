@@ -1,5 +1,6 @@
 # AI-assisted (Antigravity), checked by me
 import csv
+import json
 import os
 import re
 
@@ -250,3 +251,48 @@ class Toolbox:
             "ticket": ticket,
             "message": "A supervisor will call you within 2 hours.",
         }
+
+    # AI-assisted (Antigravity), checked by me
+    def call(self, name: str, arguments: dict | str) -> dict:
+        """Validate arguments against TOOLS schema and execute the named tool safely."""
+        schema = next(
+            (t["function"] for t in TOOLS if t["function"]["name"] == name),
+            None,
+        )
+        if schema is None:
+            return {"error": f"unknown tool: {name}"}
+
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments)
+            except (ValueError, TypeError):
+                return {"error": "arguments are not valid JSON"}
+
+        if not isinstance(arguments, dict):
+            return {"error": "arguments are not valid JSON"}
+
+        params = schema["parameters"]
+        props = params["properties"]
+        for req in params.get("required", []):
+            if req not in arguments:
+                return {"error": f"missing argument: {req}"}
+
+        for arg_name, value in arguments.items():
+            if arg_name not in props:
+                return {"error": f"unexpected argument: {arg_name}"}
+            prop = props[arg_name]
+            expected_type = prop["type"]
+            if expected_type == "string" and not isinstance(value, str):
+                return {"error": f"argument {arg_name} must be string"}
+            if expected_type == "integer" and (
+                isinstance(value, bool) or not isinstance(value, int)
+            ):
+                return {"error": f"argument {arg_name} must be integer"}
+            if "enum" in prop and value not in prop["enum"]:
+                allowed = ", ".join(prop["enum"])
+                return {"error": f"{arg_name} must be one of: {allowed}"}
+
+        try:
+            return getattr(self, name)(**arguments)
+        except Exception as exc:
+            return {"error": f"tool failed: {type(exc).__name__}"}
