@@ -1,5 +1,5 @@
 # AI-assisted (Antigravity), checked by me
-from rag import STOPWORDS, load_chunks, tokenize
+from rag import STOPWORDS, PolicySearch, load_chunks, tokenize
 
 
 def test_stopwords_count():
@@ -42,3 +42,31 @@ def test_load_chunks_content_and_schema():
         assert set(chunk.keys()) == {"id", "source", "text"}
         assert chunk["text"] != ""
         assert not chunk["text"].startswith("#")
+
+
+# AI-assisted (Antigravity), checked by me
+def test_policy_search_late_delivery_refund():
+    searcher = PolicySearch("docs")
+    results = searcher.search("refund for late delivery")
+    assert len(results) == 3
+    assert results[0]["id"] == "refund_policy.md#2"
+    assert [r["score"] for r in results] == [5.619, 4.486, 3.492]
+    for res in results:
+        assert set(res.keys()) == {"id", "source", "text", "score"}
+
+
+def test_policy_search_stopwords_and_empty_query():
+    searcher = PolicySearch("docs")
+    assert searcher.search("what is the for my") == []
+    assert searcher.search("") == []
+
+
+def test_policy_search_k_limit_and_empty_docs(tmp_path):
+    searcher = PolicySearch("docs")
+    one = searcher.search("refund for late delivery", k=1)
+    assert len(one) == 1
+    assert one[0]["id"] == "refund_policy.md#2"
+
+    empty_searcher = PolicySearch(str(tmp_path))
+    assert empty_searcher.N == 0
+    assert empty_searcher.search("refund") == []

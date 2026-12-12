@@ -1,4 +1,6 @@
 # AI-assisted (Antigravity), checked by me
+from collections import Counter
+import math
 import os
 import re
 
@@ -40,3 +42,57 @@ def load_chunks(docs_dir: str = "docs") -> list[dict[str, str]]:
                 }
             )
     return chunks
+
+
+# AI-assisted (Antigravity), checked by me
+class PolicySearch:
+    """BM25 keyword search over loaded policy chunks."""
+
+    def __init__(self, docs_dir: str = "docs") -> None:
+        """Load chunks and precompute token statistics for BM25 scoring."""
+        self.chunks = load_chunks(docs_dir)
+        self.doc_tokens = [tokenize(chunk["text"]) for chunk in self.chunks]
+        self.dl = [len(tokens) for tokens in self.doc_tokens]
+        self.N = len(self.chunks)
+        self.avgdl = sum(self.dl) / self.N if self.N else 0.0
+        self.tf = [Counter(tokens) for tokens in self.doc_tokens]
+        self.df = Counter()
+        for counts in self.tf:
+            for term in counts:
+                self.df[term] += 1
+
+    def search(self, query: str, k: int = 3) -> list[dict]:
+        """Return the top k chunks with positive BM25 scores for query."""
+        q_tokens = set(tokenize(query))
+        if self.N == 0 or self.avgdl == 0.0 or not q_tokens:
+            return []
+
+        k1 = 1.5
+        b = 0.75
+        results: list[dict] = []
+
+        for i, chunk in enumerate(self.chunks):
+            score = 0.0
+            tf_map = self.tf[i]
+            doc_len = self.dl[i]
+            for term in q_tokens:
+                tf = tf_map.get(term, 0)
+                if tf == 0:
+                    continue
+                df = self.df[term]
+                idf = math.log(1.0 + (self.N - df + 0.5) / (df + 0.5))
+                denom = tf + k1 * (1.0 - b + b * (doc_len / self.avgdl))
+                score += idf * (tf * (k1 + 1.0)) / denom
+
+            if score > 0:
+                results.append(
+                    {
+                        "id": chunk["id"],
+                        "source": chunk["source"],
+                        "text": chunk["text"],
+                        "score": round(score, 3),
+                    }
+                )
+
+        results.sort(key=lambda r: (-r["score"], r["id"]))
+        return results[:k]
