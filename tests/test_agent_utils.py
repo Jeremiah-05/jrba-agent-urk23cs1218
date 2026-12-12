@@ -44,3 +44,7 @@ def test_trim_history_keeps_system_message():
         "m1",
         "m2",
     ]
+
+
+def test_should_stop_missing_tool_calls_key():
+    assert agent_utils.should_stop(2, 6, {"content": "Hi"}) is True
