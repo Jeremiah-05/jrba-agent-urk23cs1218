@@ -26,3 +26,21 @@ def test_parse_tool_call_fenced_and_no_json():
 def test_parse_tool_call_bad_json_raises():
     with pytest.raises(json.JSONDecodeError):
         agent_utils.parse_tool_call('Action: {"name": "get_order", "arguments": {bad}')
+
+
+def test_trim_history_keeps_system_message():
+    msgs = [{"role": "system", "content": "S"}] + [
+        {"role": "user", "content": f"m{i}"} for i in range(1, 10)
+    ]
+    assert [m["content"] for m in agent_utils.trim_history(msgs, 4)] == [
+        "S",
+        "m7",
+        "m8",
+        "m9",
+    ]
+    assert [m["content"] for m in agent_utils.trim_history(msgs, 1)] == ["S"]
+    assert [m["content"] for m in agent_utils.trim_history(msgs[:3], 5)] == [
+        "S",
+        "m1",
+        "m2",
+    ]
