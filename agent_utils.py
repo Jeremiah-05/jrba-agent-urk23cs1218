@@ -17,6 +17,7 @@ def parse_tool_call(text):
     return data["name"], data.get("arguments", {})
 
 
+# AI-assisted (Antigravity), checked by me
 def trim_history(messages, max_messages):
     """Keep the system message (always messages[0]) plus the newest
     messages - max_messages in total."""

@@ -1,7 +1,7 @@
 <!-- AI-assisted (Antigravity), checked by me -->
 # Kurinji Tiffin Service Support Agent (`jrba-agent-urk23cs1218`)
 
-Customer support AI agent built with Python standard library + `pytest`, featuring BM25 policy retrieval (`rag.py`), schema-validated tools (`tools.py`), a multi-turn tool-calling agent loop with trace logging (`agent.py`), prompt-injection and financial guardrails (`guardrails.py`), and an evaluation harness (`evals.py`).
+Customer support AI agent built with Python standard library + `pytest`, featuring BM25 policy retrieval (`rag.py`), schema-validated tools (`tools.py`), a multi-turn tool-calling agent loop with trace logging (`agent.py`), prompt-injection and financial guardrails (`guardrails.py`), an evaluation harness (`evals.py`), and fixed agent helper utilities (`agent_utils.py`).
 
 ## Setup
 
