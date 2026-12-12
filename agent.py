@@ -8,6 +8,7 @@ import guardrails
 from llm import OllamaLLM, RuleLLM
 from tools import TOOLS, Toolbox
 
+# AI-assisted (Claude + Antigravity), checked by me
 SYSTEM_PROMPT = (
     "You are the WhatsApp support assistant for Kurinji Tiffin Service (KTS), "
     "a home-food delivery kitchen in Coimbatore. "
