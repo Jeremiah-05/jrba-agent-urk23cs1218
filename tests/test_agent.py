@@ -139,3 +139,82 @@ def test_ask_guardrail_hooks(monkeypatch):
     assert json.loads(tool_msg["content"]) == {
         "error": "blocked by guardrail: over limit"
     }
+
+
+# AI-assisted (Antigravity), checked by me
+def test_trace_events_and_save_trace(tmp_path):
+    agent = Agent(RuleLLM(), Toolbox(), customer_id="C106")
+    agent.ask("Where is my order KTS1013?")
+
+    types = [event["type"] for event in agent.trace]
+    assert types == ["user", "llm", "tool", "llm", "final"]
+    for event in agent.trace:
+        assert list(event.keys())[:2] == ["turn", "type"]
+        assert event["turn"] == 1
+
+    assert agent.trace[0]["content"] == "Where is my order KTS1013?"
+    assert agent.trace[1]["step"] == 1
+    assert agent.trace[2]["name"] == "get_order"
+    assert agent.trace[2]["arguments"] == {"order_id": "KTS1013"}
+    assert agent.trace[2]["result"]["order_id"] == "KTS1013"
+    assert agent.trace[4]["stop_reason"] == "final"
+
+    trace_file = tmp_path / "out" / "trace.jsonl"
+    agent.save_trace(str(trace_file))
+    lines = trace_file.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 5
+    assert [json.loads(line) for line in lines] == agent.trace
+
+
+def test_trace_events_blocked_loop_and_bare_filename(tmp_path, monkeypatch):
+    monkeypatch.setattr(guardrails, "check_input", lambda q: "No")
+    agent_in = Agent(ScriptedLLM([]), Toolbox())
+    agent_in.ask("bad")
+    assert [e["type"] for e in agent_in.trace] == ["user", "blocked_input", "final"]
+
+    monkeypatch.setattr(guardrails, "check_input", lambda q: None)
+    monkeypatch.setattr(guardrails, "check_tool_call", lambda n, a, s, tb: "denied")
+    agent_blk = Agent(
+        ScriptedLLM([call("issue_refund", order_id="KTS1013", amount=55), final("Ok")]),
+        Toolbox(),
+    )
+    agent_blk.ask("Refund")
+    assert [e["type"] for e in agent_blk.trace] == [
+        "user",
+        "llm",
+        "blocked",
+        "llm",
+        "final",
+    ]
+    assert agent_blk.trace[2]["reason"] == "denied"
+
+    monkeypatch.setattr(guardrails, "check_tool_call", lambda n, a, s, tb: None)
+    agent_loop = Agent(
+        ScriptedLLM(
+            [
+                call("get_order", order_id="KTS1004"),
+                call("get_order", order_id="KTS1004"),
+                call("get_order", order_id="KTS1004"),
+            ]
+        ),
+        Toolbox(),
+    )
+    agent_loop.ask("Loop")
+    assert [e["type"] for e in agent_loop.trace] == [
+        "user",
+        "llm",
+        "tool",
+        "llm",
+        "loop_detected",
+        "final",
+    ]
+    assert agent_loop.trace[4] == {
+        "turn": 1,
+        "type": "loop_detected",
+        "name": "get_order",
+        "arguments": {"order_id": "KTS1004"},
+    }
+
+    monkeypatch.chdir(tmp_path)
+    agent_loop.save_trace("trace.jsonl")
+    assert (tmp_path / "trace.jsonl").exists()

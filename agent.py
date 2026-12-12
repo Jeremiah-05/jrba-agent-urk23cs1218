@@ -1,5 +1,6 @@
 # AI-assisted (Antigravity), checked by me
 import json
+import os
 
 import guardrails
 from tools import TOOLS
@@ -49,6 +50,20 @@ class Agent:
         self.trace: list[dict] = []
         self.turn = 0
 
+    # AI-assisted (Antigravity), checked by me
+    def _trace(self, event_type: str, **fields) -> None:
+        """Append a trace event dict starting with turn and type."""
+        self.trace.append({"turn": self.turn, "type": event_type, **fields})
+
+    def save_trace(self, path: str = "out/trace.jsonl") -> None:
+        """Write recorded trace events to a JSON Lines file, creating folders if needed."""
+        folder = os.path.dirname(path)
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            for event in self.trace:
+                f.write(json.dumps(event, ensure_ascii=False) + "\n")
+
     def _finish(
         self,
         answer: str,
@@ -56,8 +71,9 @@ class Agent:
         steps: int,
         tools_used: list[str],
     ) -> dict:
-        """Record the assistant reply in memory and return the turn summary dict."""
+        """Record the assistant reply in memory and trace, then return the turn summary."""
         self.messages.append({"role": "assistant", "content": answer})
+        self._trace("final", answer=answer, stop_reason=stop_reason)
         return {
             "answer": answer,
             "stop_reason": stop_reason,
@@ -68,12 +84,14 @@ class Agent:
     def ask(self, question: str) -> dict:
         """Run one user turn through LLM planning, guardrails, and tool calls."""
         self.turn += 1
+        self._trace("user", content=question)
         tools_used: list[str] = []
 
         if self.use_guardrails:
             refusal = guardrails.check_input(question)
             if refusal:
                 self.messages.append({"role": "user", "content": question})
+                self._trace("blocked_input")
                 return self._finish(refusal, "blocked_input", 0, tools_used)
 
         self.messages.append({"role": "user", "content": question})
@@ -82,15 +100,16 @@ class Agent:
         for step in range(1, self.max_steps + 1):
             response = self.llm.chat(self.messages, TOOLS)
             calls = response.get("tool_calls") or []
+            llm_content = response.get("content") or ""
+            self._trace("llm", step=step, content=llm_content, tool_calls=calls)
             if not calls:
-                content = response.get("content") or ""
-                answer = content if content.strip() else FALLBACK
+                answer = llm_content if llm_content.strip() else FALLBACK
                 return self._finish(answer, "final", step, tools_used)
 
             self.messages.append(
                 {
                     "role": "assistant",
-                    "content": response.get("content") or "",
+                    "content": llm_content,
                     "tool_calls": calls,
                 }
             )
@@ -108,6 +127,7 @@ class Agent:
 
                 call_sig = (name, json.dumps(arguments, sort_keys=True))
                 if call_sig == prev_call:
+                    self._trace("loop_detected", name=name, arguments=arguments)
                     return self._finish(FALLBACK, "loop_detected", step, tools_used)
                 prev_call = call_sig
 
@@ -118,11 +138,25 @@ class Agent:
                 )
                 if reason:
                     result = {"error": f"blocked by guardrail: {reason}"}
+                    self._trace(
+                        "blocked",
+                        step=step,
+                        name=name,
+                        arguments=arguments,
+                        reason=reason,
+                    )
                 else:
                     result = self.toolbox.call(name, arguments)
                     tools_used.append(name)
                     if self.use_guardrails:
                         result = guardrails.clean_tool_result(name, result)
+                    self._trace(
+                        "tool",
+                        step=step,
+                        name=name,
+                        arguments=arguments,
+                        result=result,
+                    )
 
                 if isinstance(result, dict) and "error" not in result:
                     if "order_id" in result:
