@@ -54,3 +54,13 @@ def test_should_stop_max_steps_boundary():
     tc = {"content": "", "tool_calls": [{"name": "get_order", "arguments": {}}]}
     assert agent_utils.should_stop(6, 6, tc) is True
     assert agent_utils.should_stop(5, 6, tc) is False
+
+
+def test_is_repeated_call_checks_arguments():
+    first = {"name": "get_order", "arguments": {"order_id": "KTS1004"}}
+    different_args = {"name": "get_order", "arguments": {"order_id": "KTS1013"}}
+    same_call = {"name": "get_order", "arguments": {"order_id": "KTS1004"}}
+
+    assert agent_utils.is_repeated_call(None, first) is False
+    assert agent_utils.is_repeated_call(first, different_args) is False
+    assert agent_utils.is_repeated_call(first, same_call) is True
